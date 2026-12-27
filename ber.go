@@ -61,7 +61,7 @@ func ber2der(ber []byte) ([]byte, error) {
 	//fmt.Printf("--> ber2der: Transcoding %d bytes\n", len(ber))
 	out := new(bytes.Buffer)
 
-	obj, _, err := readObject(ber, 0)
+	obj, _, err := readObject(ber, 0, 0)
 	if err != nil {
 		return nil, err
 	}
@@ -132,7 +132,21 @@ func encodeLength(out *bytes.Buffer, length int) (err error) {
 	return
 }
 
-func readObject(ber []byte, offset int) (asn1Object, int, error) {
+// maxNestingDepth bounds how deeply readObject will recurse into
+// constructed (nested) BER elements. Each level of legitimate nesting in a
+// PKCS7/CMS structure (ContentInfo, SignedData, certificates, CRLs,
+// SignerInfos, and their own nested attributes) is at most a handful of
+// levels deep; 50 is generous headroom. Without a bound, a crafted input of
+// a few KB can nest deeply enough that re-encoding each level copies the
+// still-sizeable remainder of the buffer, making total allocation grow
+// quadratically (eventually worse) with nesting depth rather than input
+// size.
+const maxNestingDepth = 50
+
+func readObject(ber []byte, offset int, depth int) (asn1Object, int, error) {
+	if depth > maxNestingDepth {
+		return nil, 0, errors.New("ber2der: BER nesting depth exceeds limit")
+	}
 	//fmt.Printf("\n====> Starting readObject at offset: %d\n\n", offset)
 	tagStart := offset
 	b := ber[offset]
@@ -208,7 +222,7 @@ func readObject(ber []byte, offset int) (asn1Object, int, error) {
 		for (offset < contentEnd) || indefinite {
 			var subObj asn1Object
 			var err error
-			subObj, offset, err = readObject(ber, offset)
+			subObj, offset, err = readObject(ber, offset, depth+1)
 			if err != nil {
 				return nil, 0, err
 			}
