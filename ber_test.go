@@ -47,6 +47,10 @@ func TestBer2Der_Negatives(t *testing.T) {
 		{[]byte{0x30, 0x82, 0x0, 0x1}, "length has leading zero"},
 		{[]byte{0x30, 0x80, 0x1, 0x2, 0x1, 0x2}, "Invalid BER format"},
 		{[]byte{0x30, 0x03, 0x01, 0x02}, "length is more than available data"},
+		{[]byte{0x30}, "ran out of data while reading length"},
+		{[]byte{0x1f}, "ran out of data while reading extended tag"},
+		{[]byte{0x3f}, "ran out of data while reading extended tag"},
+		{[]byte{0x1f, 0x80}, "ran out of data while reading extended tag"},
 	}
 
 	for _, fixture := range fixtures {

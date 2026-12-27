@@ -140,9 +140,18 @@ func readObject(ber []byte, offset int) (asn1Object, int, error) {
 	tag := b & 0x1F // last 5 bits
 	if tag == 0x1F {
 		tag = 0
-		for ber[offset] >= 0x80 {
+		for {
+			if offset >= len(ber) {
+				return nil, 0, errors.New("ber2der: ran out of data while reading extended tag")
+			}
+			if ber[offset] < 0x80 {
+				break
+			}
 			tag = tag*128 + ber[offset] - 0x80
 			offset++
+		}
+		if offset >= len(ber) {
+			return nil, 0, errors.New("ber2der: ran out of data while reading extended tag")
 		}
 		tag = tag*128 + ber[offset] - 0x80
 		offset++
@@ -158,6 +167,9 @@ func readObject(ber []byte, offset int) (asn1Object, int, error) {
 		}
 	*/
 	// read length
+	if offset >= len(ber) {
+		return nil, 0, errors.New("ber2der: ran out of data while reading length")
+	}
 	var length int
 	l := ber[offset]
 	offset++
