@@ -61,7 +61,7 @@ func ber2der(ber []byte) ([]byte, error) {
 	//fmt.Printf("--> ber2der: Transcoding %d bytes\n", len(ber))
 	out := new(bytes.Buffer)
 
-	obj, _, err := readObject(ber, 0)
+	obj, _, err := readObject(ber, 0, len(ber))
 	if err != nil {
 		return nil, err
 	}
@@ -132,7 +132,7 @@ func encodeLength(out *bytes.Buffer, length int) (err error) {
 	return
 }
 
-func readObject(ber []byte, offset int) (asn1Object, int, error) {
+func readObject(ber []byte, offset int, limit int) (asn1Object, int, error) {
 	//fmt.Printf("\n====> Starting readObject at offset: %d\n\n", offset)
 	tagStart := offset
 	b := ber[offset]
@@ -190,6 +190,16 @@ func readObject(ber []byte, offset int) (asn1Object, int, error) {
 	if contentEnd > len(ber) {
 		return nil, 0, errors.New("ber2der: BER tag length is more than available data")
 	}
+	// A nested element's declared length must not reach past the end of its
+	// enclosing element. Without this check a constructed object can contain
+	// children whose declared lengths overlap and each extend close to the
+	// end of the whole input; every level of nesting then re-copies that
+	// same (oversized) remaining span when it is re-encoded, so allocation
+	// grows with the nesting depth instead of the input size (quadratic to
+	// exponential blow-up from a few KB of crafted input).
+	if !indefinite && contentEnd > limit {
+		return nil, 0, errors.New("ber2der: BER tag length extends past its enclosing element")
+	}
 	//fmt.Printf("--> content start : %d\n", offset)
 	//fmt.Printf("--> content end   : %d\n", contentEnd)
 	//fmt.Printf("--> content       : % X\n", ber[offset:contentEnd])
@@ -205,10 +215,16 @@ func readObject(ber []byte, offset int) (asn1Object, int, error) {
 		}
 	} else {
 		var subObjects []asn1Object
+		childLimit := contentEnd
+		if indefinite {
+			// Length is not yet known for an indefinite-form container;
+			// children are still bounded by whatever bounded this container.
+			childLimit = limit
+		}
 		for (offset < contentEnd) || indefinite {
 			var subObj asn1Object
 			var err error
-			subObj, offset, err = readObject(ber, offset)
+			subObj, offset, err = readObject(ber, offset, childLimit)
 			if err != nil {
 				return nil, 0, err
 			}
